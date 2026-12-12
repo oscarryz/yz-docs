@@ -666,13 +666,13 @@ e : Example()
 e << 1 // same as e.<<(1)
 ```
 
-## [Info Strings](docs/Features/Info%20strings.md)
+## [Annotations](docs/Features/Annotations.md)
 
-An info string is a boc body delimited by backticks placed immediately before a definition. Its content is valid Yz — compiled but never executed — and can be used at compile time to augment or extend the language:
+An annotation is a boc body delimited by backticks placed immediately before a definition. Its content is valid Yz — compiled but never executed — and can be used at compile time to augment or extend the language:
 
 ```javascript
 `
-compile_time: [JSON, Embed]
+JSONable 
 `
 Movie : {
     title  String
@@ -688,7 +688,6 @@ Movie : {
 }
 ```
 
-`compile_time` lists the extensions to run on the annotated boc. Each extension reads only the variable it owns (`json`, `embed`, …). Referenced names are resolved at compile time — a typo inside the definition is a compile error.
 
 ## Examples
 
