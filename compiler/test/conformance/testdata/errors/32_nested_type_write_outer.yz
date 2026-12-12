@@ -1,0 +1,15 @@
+// Error: methods of a struct-outer nested type can read but not write the
+// outer instance's fields (spec 04, Nested Type Declarations). (YZC-0082)
+Foo: {
+    name String
+    Bar: {
+        rename: { name = "x" }
+    }
+}
+
+main: {
+    f : Foo(name: "a")
+    b : f.Bar()
+    b.rename()
+    print(f.name)
+}

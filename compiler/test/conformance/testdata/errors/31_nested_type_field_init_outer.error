@@ -1,0 +1,1 @@
+YZC-0082: field initializer of nested type Bar cannot reference Foo field "name"

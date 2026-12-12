@@ -1,0 +1,40 @@
+// YZC-0082: a method parameter or local with the same name as a field
+// shadows that field. Inside a nested type's method, writing such a name
+// changes the local, never the outer instance (spec 04: inner methods can
+// read but not write the outer fields). A read before the local is declared
+// still sees the outer field.
+Foo: {
+    name String
+    city String
+    Bar: {
+        tag String
+        withParam: { name String
+                     name = name + "!"
+                     name + "/" + tag }
+        withLocal: {
+            first : city
+            city : "local"
+            city = "q"
+            first + "/" + city
+        }
+    }
+}
+
+// Read half, top-level struct: the parameter wins over the field.
+Baz: {
+    name String
+    greet: { name String
+             name }
+}
+
+main: {
+    f : Foo(name: "a", city: "c")
+    b : f.Bar(tag: "t")
+    print(b.withParam("p"))
+    print(b.withLocal())
+    print(f.name)
+    print(f.city)
+    z : Baz(name: "field")
+    print(z.greet("arg"))
+    print(z.name)
+}

@@ -1,5 +1,15 @@
 # Implementation/tickets/ — update log
 
+## 2026-12-12
+
+**Creation** — [`YZC-0131`](YZC-0131.md): an empty uppercase boc is classified as an interface and cannot be instantiated. Split from YZC-0082, which fixed only the struct-body case.
+
+**Creation** — [`YZC-0132`](YZC-0132.md): printing a nested type instance shows the generated Go name and the `_outer` field. Found reviewing YZC-0082's golden test 126.
+
+**Update** — [`YZC-0082`](YZC-0082.md): implemented. Sema rejects `Foo.Bar()`, an inner field initializer that reads an outer field, and an inner method that writes an outer field. An inner field, method, parameter or local with an outer field's name now shadows it instead of reaching the outer instance. `Foo: { Bar: {} }` with `f.Bar()` compiles. Error tests 30–32 and golden tests 123–126 cover it. Empty bodies outside a struct body moved to YZC-0131.
+
+**Update** — [`index.md`](index.md): added YZC-0131 and YZC-0132.
+
 ## 2026-11-06
 
 **Creation** — [`YZC-0130`](YZC-0130.md): what adopting okf-check, the standalone OKF checker, requires in these docs before its Stage 1 gate.

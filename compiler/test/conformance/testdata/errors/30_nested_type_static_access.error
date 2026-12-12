@@ -1,0 +1,1 @@
+YZC-0082: nested type Bar is bound to a Foo instance and cannot be accessed as Foo.Bar

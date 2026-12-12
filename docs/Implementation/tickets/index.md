@@ -53,3 +53,5 @@ entries for closed tickets.
 | [YZC-0128](YZC-0128.md) | A type's methods are not visible on its instances inside its own methods | proposed |
 | [YZC-0129](YZC-0129.md) | A singleton and a type whose names differ only in case fail to build | proposed |
 | [YZC-0130](YZC-0130.md) | Docs are not checked by okf-check | proposed |
+| [YZC-0131](YZC-0131.md) | Empty type `Marker: {}` cannot be instantiated | proposed |
+| [YZC-0132](YZC-0132.md) | A nested type instance prints its generated Go name | proposed |

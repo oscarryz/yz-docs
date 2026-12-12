@@ -1,0 +1,12 @@
+// Error: a struct-outer nested type is bound to an instance of the outer
+// type; it cannot be reached statically through the outer type name.
+// Use `f: Foo(...)` then `f.Bar(...)` instead. (YZC-0082)
+Foo: {
+    name String
+    Bar: { tag String }
+}
+
+main: {
+    b : Foo.Bar(tag: "x")
+    print(b.tag)
+}

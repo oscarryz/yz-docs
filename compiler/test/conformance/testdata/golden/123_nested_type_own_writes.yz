@@ -1,0 +1,20 @@
+// YZC-0082: the read-only rule for outer fields must not reject valid writes.
+// An inner method may write the inner type's own fields, and a method of the
+// outer type may write the outer type's own fields.
+Foo: {
+    name String
+    Bar: {
+        tag String
+        retag: { tag = "z" }
+    }
+    rename: { name = "y" }
+}
+
+main: {
+    f : Foo(name: "a")
+    b : f.Bar(tag: "x")
+    b.retag()
+    f.rename()
+    print(b.tag)
+    print(f.name)
+}

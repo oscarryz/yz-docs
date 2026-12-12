@@ -1,0 +1,22 @@
+// YZC-0082: an inner field with the same name as an outer field shadows it.
+// Inside Bar's methods, `name` is Bar's own field: reads and writes go to the
+// inner instance, never to the outer Foo. Non-shadowed outer fields (`city`)
+// are still readable.
+Foo: {
+    name String
+    city String
+    Bar: {
+        name String
+        rename: { name = "z" }
+        where: { name + "@" + city }
+    }
+}
+
+main: {
+    f : Foo(name: "a", city: "paris")
+    b : f.Bar(name: "x")
+    b.rename()
+    print(b.name)
+    print(f.name)
+    print(b.where())
+}

@@ -54,6 +54,17 @@ func (s *Scope) Lookup(name string) *Symbol {
 	return nil
 }
 
+// lookupFrame returns the scope frame in which name is defined, walking up
+// the parent chain from s. Returns nil if not found.
+func (s *Scope) lookupFrame(name string) *Scope {
+	for frame := s; frame != nil; frame = frame.parent {
+		if _, ok := frame.syms[name]; ok {
+			return frame
+		}
+	}
+	return nil
+}
+
 // LookupLocal searches only in this scope frame (not parents).
 func (s *Scope) LookupLocal(name string) *Symbol {
 	return s.syms[name]

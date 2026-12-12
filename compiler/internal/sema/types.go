@@ -235,6 +235,11 @@ type StructField struct {
 	DefaultExpr ast.Expr // the default initializer expression; non-nil when HasDefault=true
 	IsTypeField bool     // field holds a type value (bare GENERIC_IDENT); compile-time only, no runtime slot
 	Bound       Type     // non-nil when IsTypeField=true: interface constraint on the associated type
+	// IsNestedType is true when the field is a nested type definition
+	// (`Bar: { ... }` inside another boc body). For a struct outer type the
+	// nested type is bound to an instance and must be reached through one
+	// (`f.Bar()`), never through the outer type name (`Foo.Bar()`). (YZC-0082)
+	IsNestedType bool
 }
 
 // VariantCase is one constructor in a sum type (variant type).

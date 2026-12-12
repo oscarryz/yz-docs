@@ -3,7 +3,7 @@ type: impl
 generated: { by: "oscarryz", at: 2026-05-27T22:35:53+02:00 }
 ---
 #impl
-Ticket numbers are permanent. `[x]` = closed, `[ ]` = open. Next available: **YZC-0131**.
+Ticket numbers are permanent. `[x]` = closed, `[ ]` = open. Next available: **YZC-0133**.
 
 # Yz Compiler Implementation
 
@@ -58,6 +58,8 @@ YZC-0126 -- Constructor call at the start of a statement fails to parse in a typ
 YZC-0127 -- Boc-typed fields of a type are dropped -- S -- [ticket](tickets/YZC-0127.md)  
 YZC-0128 -- A type's methods are not visible on its instances inside its own methods -- S -- [ticket](tickets/YZC-0128.md)  
 YZC-0129 -- A singleton and a type whose names differ only in case fail to build -- M -- [ticket](tickets/YZC-0129.md)  
+YZC-0131 -- Empty type `Marker: {}` cannot be instantiated -- S -- [ticket](tickets/YZC-0131.md)  
+YZC-0132 -- A nested type instance prints its generated Go name -- S -- [ticket](tickets/YZC-0132.md)  
 YZC-0130 -- Docs are not checked by okf-check -- M -- [ticket](tickets/YZC-0130.md)  
 ~~YZC-0119 -- `unquoteString` didn't resolve `\`` (or `\0`), and chained ReplaceAll passes let `\\n` be reinterpreted as `\n` by a later pass~~
 ~~YZC-0120 -- `yzc run` never wired the compiled binary's stdin, so the `read` builtin hit instant EOF and returned "" instead of waiting for input~~

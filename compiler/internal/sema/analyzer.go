@@ -100,6 +100,29 @@ type Analyzer struct {
 	// inAnnotation is true while analyzing an annotation body. Used to reject
 	// all string interpolation forms (${ } and backtick) inside annotations.
 	inAnnotation bool
+
+	// structBodyScopes records the body scope of every uppercase (non-singleton)
+	// struct type being analyzed, mapped to the struct's name. Used to detect
+	// struct-outer nested types (YZC-0082).
+	structBodyScopes map[*Scope]string
+
+	// outerFieldScope is non-nil while analyzing a field initializer of a
+	// struct-outer nested type. It is the outer struct's body scope: the outer
+	// instance does not exist when the inner field initializer runs, so
+	// identifiers resolving to that scope's fields are rejected. (YZC-0082)
+	outerFieldScope *Scope
+	// outerFieldOuter / outerFieldInner name the outer and inner types for the
+	// diagnostic emitted when outerFieldScope is violated.
+	outerFieldOuter string
+	outerFieldInner string
+
+	// bocScopes maps each boc body to the scope sema opened for it, and
+	// identFrames maps each analyzed identifier to the scope frame it resolved
+	// to. Together they answer DeclaredWithin, which the lowerer uses so a
+	// method parameter or local that shares a field's name shadows the field
+	// instead of being emitted as self.name or self._outer.name. (YZC-0082)
+	bocScopes   map[*ast.BocLiteral]*Scope
+	identFrames map[*ast.Ident]*Scope
 }
 
 // NewAnalyzer creates a fresh Analyzer with built-in symbols pre-loaded.
@@ -617,10 +640,15 @@ func (a *Analyzer) analyzeBocDecl(name *ast.Ident, bocLit *ast.BocLiteral, decl 
 	}
 
 	prev := a.pushScope()
+	a.recordBocScope(bocLit)
 
 	var typ Type
 	if name.TokType == token.TYPE_IDENT || name.TokType == token.GENERIC_IDENT {
 		// Uppercase (multi-char TYPE_IDENT or single-letter GENERIC_IDENT): struct type definition.
+		if a.structBodyScopes == nil {
+			a.structBodyScopes = make(map[*Scope]string)
+		}
+		a.structBodyScopes[a.currentScope] = name.Name
 		st, _ := a.analyzeStructBoc(name.Name, bocLit)
 		typ = st
 	} else if hasStructure {
@@ -781,6 +809,71 @@ func (a *Analyzer) analyzeTypedDecl(d *ast.TypedDecl) Type {
 // Assignment
 // ---------------------------------------------------------------------------
 
+// recordIdentResolution remembers the scope frame id resolved to. See
+// identFrames.
+func (a *Analyzer) recordIdentResolution(id *ast.Ident) {
+	frame := a.currentScope.lookupFrame(id.Name)
+	if frame == nil {
+		return
+	}
+	if a.identFrames == nil {
+		a.identFrames = make(map[*ast.Ident]*Scope)
+	}
+	a.identFrames[id] = frame
+}
+
+// recordBocScope remembers the scope opened for a boc body. See bocScopes.
+func (a *Analyzer) recordBocScope(b *ast.BocLiteral) {
+	if b == nil {
+		return
+	}
+	if a.bocScopes == nil {
+		a.bocScopes = make(map[*ast.BocLiteral]*Scope)
+	}
+	a.bocScopes[b] = a.currentScope
+}
+
+// DeclaredWithin reports whether id resolved to a declaration inside body:
+// a parameter or local of body itself, or of a boc nested in it. A name
+// declared there shadows any receiver (or outer) field with the same name.
+// It reports false when sema never analyzed id or body. (YZC-0082)
+func (a *Analyzer) DeclaredWithin(id *ast.Ident, body *ast.BocLiteral) bool {
+	bodyScope := a.bocScopes[body]
+	frame := a.identFrames[id]
+	if bodyScope == nil || frame == nil {
+		return false
+	}
+	for f := frame; f != nil; f = f.parent {
+		if f == bodyScope {
+			return true
+		}
+	}
+	return false
+}
+
+// checkOuterFieldWrite reports an error when id, the target of an assignment,
+// resolves to a field of an outer struct reached by crossing the body of a
+// nested struct type (`Foo: { name String, Bar: { set: { name = "x" } } }`).
+// Nested types can read the outer instance's fields but not write them. (YZC-0082)
+func (a *Analyzer) checkOuterFieldWrite(id *ast.Ident) {
+	if len(a.structBodyScopes) == 0 || isUppercaseName(id.Name) {
+		return
+	}
+	target := a.currentScope.lookupFrame(id.Name)
+	outerName, isStruct := a.structBodyScopes[target]
+	if target == nil || !isStruct {
+		return
+	}
+	for frame := a.currentScope; frame != nil && frame != target; frame = frame.parent {
+		if innerName, ok := a.structBodyScopes[frame]; ok {
+			a.errorfLen(id.Pos, len(id.Name),
+				"YZC-0082: nested type %s cannot assign to %s field %q; the outer instance's fields are read-only inside %s",
+				innerName, outerName, id.Name, innerName)
+			return
+		}
+	}
+}
+
 // memberPath walks a (possibly nested) MemberExpr and returns the root
 // variable name and the dotted field path.
 // b.inner.field → ("b", "inner.field")
@@ -803,6 +896,16 @@ func memberPath(expr ast.Expr) (rootVar, dotPath string) {
 }
 
 func (a *Analyzer) analyzeAssignment(asgn *ast.Assignment) Type {
+	// YZC-0082: methods of a struct-outer nested type may read, but not
+	// write, the outer instance's fields.
+	if id, ok := asgn.Target.(*ast.Ident); ok {
+		a.recordIdentResolution(id)
+		a.checkOuterFieldWrite(id)
+	}
+	for _, n := range asgn.Names {
+		a.recordIdentResolution(n)
+		a.checkOuterFieldWrite(n)
+	}
 	// Determine the expected type before analyzing values so that ambiguous
 	// variant constructor calls (YZC-0065) can be resolved by type context.
 	var targetType Type
@@ -985,6 +1088,7 @@ func (a *Analyzer) analyzeBocDeclNode(bd *ast.BocDecl) Type {
 		a.define(preSym)
 
 		prev := a.pushScope()
+		a.recordBocScope(bd.Body)
 		prevFQN := a.pushFQN(bd.Name.Name)
 		prevFI := a.fieldInit
 		a.fieldInit = newFieldInitState()
@@ -1422,12 +1526,28 @@ func (a *Analyzer) analyzeStructBoc(name string, b *ast.BocLiteral) (*StructType
 			// Use analyzeShortDecl so inner body-form bocs get proper setType()
 			// registration (needed by lowerMethod to query ExprType on ShortDecl).
 			// A lowercase ShortDecl with a BocLiteral value is a method body (YZC-0082).
+			isFieldInit := true
 			if len(e.Names) == 1 && len(e.Values) == 1 {
-				if _, isBocLit := e.Values[0].(*ast.BocLiteral); isBocLit && !isUppercaseName(e.Names[0].Name) {
-					hasBocBody = true
+				if _, isBocLit := e.Values[0].(*ast.BocLiteral); isBocLit {
+					isFieldInit = false
+					if !isUppercaseName(e.Names[0].Name) {
+						hasBocBody = true
+					}
+				}
+			}
+			// YZC-0082: a data-field initializer of a struct-outer nested type
+			// runs without an outer instance in scope, so it must not read
+			// the outer struct's fields (inner methods may).
+			prevOuterScope, prevOuterName, prevInnerName := a.outerFieldScope, a.outerFieldOuter, a.outerFieldInner
+			if isFieldInit && a.currentScope.parent != nil {
+				if outerName, ok := a.structBodyScopes[a.currentScope.parent]; ok && a.structBodyScopes[a.currentScope] == name {
+					a.outerFieldScope = a.currentScope.parent
+					a.outerFieldOuter = outerName
+					a.outerFieldInner = name
 				}
 			}
 			a.analyzeShortDecl(e)
+			a.outerFieldScope, a.outerFieldOuter, a.outerFieldInner = prevOuterScope, prevOuterName, prevInnerName
 			// Collect the resulting field(s) into the struct.
 			for _, n := range e.Names {
 				sym := a.currentScope.LookupLocal(n.Name)
@@ -1457,11 +1577,15 @@ func (a *Analyzer) analyzeStructBoc(name string, b *ast.BocLiteral) (*StructType
 						}
 					}
 				}
+				isNestedType := false
+				if isTypeAlias {
+					_, isNestedType = e.Values[0].(*ast.BocLiteral)
+				}
 				var defaultExpr ast.Expr
 				if len(e.Values) == 1 && !isTypeAlias {
 					defaultExpr = e.Values[0]
 				}
-				st.Fields = append(st.Fields, StructField{Name: n.Name, Type: sym.Type, HasDefault: true, DefaultExpr: defaultExpr, IsTypeField: isTypeAlias})
+				st.Fields = append(st.Fields, StructField{Name: n.Name, Type: sym.Type, HasDefault: true, DefaultExpr: defaultExpr, IsTypeField: isTypeAlias, IsNestedType: isNestedType})
 			}
 			lastExprTypes = nil
 
@@ -1632,6 +1756,15 @@ func (a *Analyzer) analyzeStructBoc(name string, b *ast.BocLiteral) (*StructType
 				}
 			}
 		}
+		// YZC-0082: an empty body declared directly inside a struct body
+		// (`Foo: { Bar: {} }`) is a struct-outer nested type created through
+		// `f.Bar()`, not an empty interface. Top-level empty bodies keep the
+		// YZC-0067 classification.
+		if isIface && len(st.Fields) == 0 && a.currentScope.parent != nil {
+			if _, inStruct := a.structBodyScopes[a.currentScope.parent]; inStruct {
+				isIface = false
+			}
+		}
 		st.IsInterface = isIface
 	}
 
@@ -1788,6 +1921,13 @@ func (a *Analyzer) analyzeIdent(id *ast.Ident) Type {
 	if sym == nil {
 		a.errorfLen(id.Pos, len(id.Name), "undefined: %s", id.Name)
 		return Unknown
+	}
+	a.recordIdentResolution(id)
+	if a.outerFieldScope != nil && !isUppercaseName(id.Name) && a.currentScope.lookupFrame(id.Name) == a.outerFieldScope {
+		a.errorfLen(id.Pos, len(id.Name),
+			"YZC-0082: field initializer of nested type %s cannot reference %s field %q; only methods of %s can read the outer instance's fields",
+			a.outerFieldInner, a.outerFieldOuter, id.Name, a.outerFieldInner)
+		return sym.Type
 	}
 	return sym.Type
 }
@@ -2219,6 +2359,17 @@ func (a *Analyzer) disambiguateConstructor(c *ast.CallExpr, name string, alts []
 
 func (a *Analyzer) analyzeMember(m *ast.MemberExpr) Type {
 	objType := a.analyzeExpr(m.Object)
+	// YZC-0082: a nested type of a struct is bound to an instance of that
+	// struct; it cannot be reached statically through the outer type name.
+	if id, ok := m.Object.(*ast.Ident); ok && id.TokType == token.TYPE_IDENT {
+		if st, ok2 := objType.(*StructType); ok2 && !st.IsSingleton {
+			if f, isField := a.structField(st, m.Member.Name); isField && f.IsNestedType {
+				a.errorfLen(m.Member.Pos, len(m.Member.Name),
+					"YZC-0082: nested type %s is bound to a %s instance and cannot be accessed as %s.%s; create a %s first and use instance.%s",
+					m.Member.Name, id.Name, id.Name, m.Member.Name, id.Name, m.Member.Name)
+			}
+		}
+	}
 	// Definite-assignment check: required fields of locally-constructed structs
 	// must be assigned before they are read. Handles nested paths (YZC-0054).
 	if a.fieldInit != nil {

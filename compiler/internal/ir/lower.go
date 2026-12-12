@@ -132,6 +132,12 @@ type lowerer struct {
 	// inside the inner type's methods are emitted as self._outer.fieldName.
 	outerFields map[string]bool
 
+	// methodBody is the body of the method currently being lowered (set by
+	// lowerMethod and lowerBocDeclAsMethod, cleared by setReceiver). A name
+	// that sema resolved to a declaration inside it is a Go parameter or
+	// local, and shadows a receiver or outer field of the same name. (YZC-0082)
+	methodBody *ast.BocLiteral
+
 	// hoistCounter names synthetic bindings created by hoistHeldCownCalls
 	// (YZC-0107). Monotonic across the whole lowering pass — uniqueness is all
 	// that matters, not per-body numbering.
@@ -1205,7 +1211,16 @@ func (l *lowerer) lowerStructOuterNestedType(goName, outerGoType string, st *sem
 	prevRecvMethods := l.recvMethods
 	prevEligible := l.syncEligibleMethods
 	prevOuterFields := l.outerFields
-	l.outerFields = outerFieldNames
+	// A name the inner type declares itself (field or method) shadows the outer
+	// field of the same name: it must resolve to self.name, never to
+	// self._outer.name, or a write would land on the outer instance. (YZC-0082)
+	visibleOuter := make(map[string]bool, len(outerFieldNames))
+	for n := range outerFieldNames {
+		if !innerFieldNames[n] && !innerMethodNames[n] {
+			visibleOuter[n] = true
+		}
+	}
+	l.outerFields = visibleOuter
 	l.recvMethods = innerMethodNames
 	l.syncEligibleMethods = innerMethodEligible
 
@@ -1525,6 +1540,7 @@ func (l *lowerer) lowerMethod(name, recvType string, b *ast.BocLiteral, parentFi
 	}
 	// Lower method body with receiver context.
 	prev := l.setReceiver("self", parentFields)
+	l.methodBody = b
 	prevMethodName := l.currentMethodName
 	l.currentMethodName = name
 	body := l.lowerBocBody(b, resultType, "&self.Cown")
@@ -1912,7 +1928,7 @@ func (l *lowerer) lowerAssignment(asgn *ast.Assignment) Stmt {
 	if asgn.Target != nil {
 		target = l.lowerExpr(asgn.Target)
 	} else if len(asgn.Names) > 0 {
-		target = l.lowerName(asgn.Names[0].Name)
+		target = l.lowerIdentRef(asgn.Names[0])
 	}
 	var val Expr
 	if len(asgn.Values) > 0 {
@@ -2371,7 +2387,7 @@ func (l *lowerer) lowerMainStmt(node ast.Node) []Stmt {
 				for i, n := range asgn.Names {
 					fieldName := fmt.Sprintf("_r%d", i)
 					stmts = append(stmts, &AssignStmt{
-						Target: l.lowerName(n.Name),
+						Target: l.lowerIdentRef(n),
 						Value:  &FieldAccess{Object: &Ident{Name: mrtVar}, Field: fieldName},
 					})
 				}
@@ -2444,6 +2460,7 @@ func (l *lowerer) lowerBocDeclAsMethod(bws *ast.BocDecl, recvType string, parent
 	}
 
 	prev := l.setReceiver("self", parentFields)
+	l.methodBody = bws.Body
 	prevMethodName := l.currentMethodName
 	l.currentMethodName = bws.Name.Name
 	body := l.lowerBocBody(bws.Body, resultType, "&self.Cown")
@@ -2860,7 +2877,7 @@ func (l *lowerer) lowerExpr(e ast.Expr) Expr {
 		if expr.Name == "false" {
 			return &BoolLit{Val: false}
 		}
-		return l.lowerName(expr.Name)
+		return l.lowerIdentRef(expr)
 	case *ast.UnaryExpr:
 		operand := l.lowerExpr(expr.Operand)
 		return &MethodCall{Recv: operand, Method: "Neg", Args: nil}
@@ -2922,6 +2939,19 @@ func (l *lowerer) lowerExpr(e ast.Expr) Expr {
 	default:
 		return &UnitLit{}
 	}
+}
+
+// lowerIdentRef lowers an identifier reference. When sema resolved it to a
+// parameter or local declared inside the method being lowered, it shadows any
+// receiver or outer field with the same name, so it is emitted as-is. Otherwise lowerName
+// applies. Without this check, `set: { name : "x"; name = "q" }` inside a
+// nested type wrote self._outer.name. (YZC-0082)
+func (l *lowerer) lowerIdentRef(id *ast.Ident) Expr {
+	if l.methodBody != nil && l.recvName != "" && (l.outerFields[id.Name] || l.recvFields[id.Name]) &&
+		l.analyzer.DeclaredWithin(id, l.methodBody) {
+		return &Ident{Name: id.Name}
+	}
+	return l.lowerName(id.Name)
 }
 
 // lowerName resolves an identifier: if it's a receiver field, emit self.field.
@@ -5096,12 +5126,16 @@ type receiverState struct {
 	name       string
 	fields     map[string]bool
 	structType *sema.StructType
+	methodBody *ast.BocLiteral
 }
 
+// setReceiver enters a new receiver context. It clears methodBody: callers
+// that lower a method body set it afterwards.
 func (l *lowerer) setReceiver(name string, fields map[string]bool) receiverState {
-	prev := receiverState{name: l.recvName, fields: l.recvFields, structType: l.recvStructType}
+	prev := receiverState{name: l.recvName, fields: l.recvFields, structType: l.recvStructType, methodBody: l.methodBody}
 	l.recvName = name
 	l.recvFields = fields
+	l.methodBody = nil
 	return prev
 }
 
@@ -5109,6 +5143,7 @@ func (l *lowerer) restoreReceiver(prev receiverState) {
 	l.recvName = prev.name
 	l.recvFields = prev.fields
 	l.recvStructType = prev.structType
+	l.methodBody = prev.methodBody
 }
 
 // ---------------------------------------------------------------------------

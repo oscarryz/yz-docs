@@ -1,0 +1,15 @@
+// Error: a data-field initializer of a struct-outer nested type cannot
+// read the outer instance's fields; only the inner type's methods can. (YZC-0082)
+Foo: {
+    name String
+    Bar: {
+        tag String
+        n: name
+    }
+}
+
+main: {
+    f : Foo(name: "a")
+    b : f.Bar(tag: "x")
+    print(b.tag)
+}

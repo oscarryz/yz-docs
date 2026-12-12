@@ -1,0 +1,13 @@
+// YZC-0082: an empty body declared inside a struct body is a struct-outer
+// nested type. `f.Bar()` creates a Bar bound to f. (Empty types elsewhere:
+// YZC-0131.)
+Foo: {
+    name String
+    Bar: {}
+}
+
+main: {
+    f : Foo(name: "a")
+    b : f.Bar()
+    print(f.name)
+}
