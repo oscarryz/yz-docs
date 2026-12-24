@@ -1,5 +1,21 @@
 # Implementation/tickets/ — update log
 
+## 2026-12-24
+
+**Creation** — [`YZC-0133`](YZC-0133.md): a list written one entry per line needs a comma after the last entry, and the error does not say so.
+
+**Creation** — [`YZC-0134`](YZC-0134.md): `Name #(...) { ... }` fails for types, including the access-control example in spec 9.5.
+
+**Creation** — [`YZC-0135`](YZC-0135.md): `P("a")` fails at `go build` when the omitted field has a default.
+
+**Creation** — [`YZC-0136`](YZC-0136.md): field initializers are emitted in a package-level literal, where other locals are undefined.
+
+**Update** — [`index.md`](index.md): added YZC-0133 to YZC-0136.
+
+**Update** — [`YZC-0124`](YZC-0124.md): the concurrency model is settled and replaces the undecided proposal. A shared boc's parameters can be overwritten by design, and `while` waits for its condition but not for its body. Adds the reproduced parameter overwrite, the reversed next-in-line order, and acceptance tests.
+
+**Update** — [`YZC-0125`](YZC-0125.md): to be implemented together with YZC-0124; expected output changed to match the model.
+
 ## 2026-12-12
 
 **Creation** — [`YZC-0131`](YZC-0131.md): an empty uppercase boc is classified as an interface and cannot be instantiated. Split from YZC-0082, which fixed only the struct-body case.

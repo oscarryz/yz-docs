@@ -1,6 +1,11 @@
 ---
+# OKF v0.3
 type: spec
 generated: { by: "oscarryz", at: 2026-02-16T15:11:23+01:00 }
+sources:
+  - id: boc-paper
+    resource: https://marioskogias.github.io/docs/boc.pdf
+    title: "When Concurrency Matters: Behaviour-Oriented Concurrency (Cheeseman et al., 2023)"
 ---
 #spec 
 # 8. Concurrency
@@ -24,6 +29,10 @@ result: expensive_computation(data)
 ```
 
 The thunk is a value of the **same type** as the boc's return type. It is indistinguishable from a resolved value in most contexts.
+
+An invocation never pauses the body that makes it, whether or not its result is used. Native functions follow the same rule: the line after `time.sleep(n)` runs immediately.
+
+A thunk is **ready** when the invocation that produced it completes (§8.5).
 
 ### Chaining
 
@@ -66,7 +75,7 @@ The following do **not** trigger materialization:
 - Assignment (`z = x`)
 - Passing as argument (`foo(x)`)
 - Storing in a collection (`list << x`)
-- Field access (`x.name`) — returns a new thunk
+- Field access (`x.name`) — returns a new thunk, resolved on the owner's queue (§8.4)
 - Method calls (`x.to_string()`) — returns a new thunk
 - Comparison (`x == y`) — returns a thunk Bool
 
@@ -79,6 +88,9 @@ Yz's concurrency model is based on **Behaviour-Oriented Concurrency** (Cheeseman
 - A **cown** is a singleton boc instance. It owns its fields exclusively.
 - A **behaviour** is an invocation that must acquire one or more cowns before running.
 - All required cowns are **acquired atomically** — a behaviour either gets all of them at once or waits.
+- The required cowns include those used by any closure passed as an argument. `ok ? { balance = 0 }, { }` requires the cown that owns `balance`.
+- A behaviour **releases** its cowns when its body ends. It does not hold them until its children complete.
+- Reading a field of a cown the behaviour does not hold is itself a behaviour on that cown.
 
 ```yz
 counter: {
@@ -94,7 +106,7 @@ print(counter.get())  // waits for previous to complete → prints 2
 
 ### Ordering Guarantee
 
-Two behaviours that share at least one cown always run in **spawn order** — the one scheduled first runs first. Behaviours with no cown overlap run freely in parallel:
+Two behaviours that share at least one cown run in **spawn order** — the one scheduled first runs first. The one exception is described under *Waiting for a Value*. Behaviours with no cown overlap run freely in parallel:
 
 ```yz
 transfer(src, dst, 100)   // acquires src + dst atomically
@@ -103,6 +115,24 @@ check_balance(src)        // waits — shares src with transfer
 transfer(s1, s2)          // runs in parallel with...
 transfer(s3, s4)          // ...this (no shared cowns)
 ```
+
+### Waiting for a Value
+
+A behaviour that needs the value of a thunk that is not ready **steps aside**:
+
+1. It releases its cowns. It never holds a cown while waiting.
+2. Behaviours spawned by other bodies may run on those cowns.
+3. Behaviours spawned later by the **same body** that share a cown with it stay behind it.
+4. When the thunk is ready, it acquires its cowns again and runs.
+
+```yz
+ok = foo()                               // uses balance
+unrelated()                              // runs immediately
+ok ? { balance = balance - 30 }, { }     // waits for ok
+related(balance - 20)                    // always runs after the line above
+```
+
+`print` owns a cown, so prints spawned by the same body appear in code order. Prints spawned by different bodies appear as their values become ready.
 
 ### Multi-Cown Acquisition
 
@@ -124,11 +154,11 @@ sync(bank, ledger)   // atomically acquires bank's and ledger's cowns
 | `Foo: { field T; ... }` (struct type) | Yes — one cown per instance | Yes per instance |
 | `foo #(param T) { ... }` (boc declaration) | Yes — singleton cown | Yes |
 
-Boc declarations are syntactic sugar for the same singleton model — `foo.param` persists between calls and concurrent calls are serialized through `foo`'s cown.
+Boc declarations are syntactic sugar for the same singleton model — `foo.param` persists between calls and concurrent calls are serialized through `foo`'s cown. A later call replaces the parameters, so a behaviour that stepped aside may see the later call's values. Use one instance per call when each needs its own.
 
 ## 8.5 Structured Concurrency
 
-A boc does not complete until **all of its inner bocs have completed**:
+A boc does not complete until **all of its inner bocs have completed**. Completing is separate from releasing its cowns, which happens when its body ends (§8.4):
 
 ```yz
 main: {
@@ -190,10 +220,12 @@ Concurrency Model:
   Ownership unit:    Cown (one per singleton boc instance)
   Behaviour:         Invocation that holds one or more cowns while running
   Acquisition:       Atomic — all cowns acquired at once or none
-  Ordering:          Spawn order for behaviours sharing a cown
+  Release:           When the body ends, or while waiting for a value
+  Ordering:          Spawn order for behaviours sharing a cown;
+                     always code order within the same body
   Parallelism:       Behaviours with disjoint cowns run freely in parallel
   State safety:      Exclusive cown access — all field writes go through cown queue
-  Deadlock:          Impossible — atomic multi-cown acquisition
+  Deadlock:          Impossible — atomic multi-cown acquisition, no waiting while holding
   Data races:        Impossible — exclusive cown access
   Structured:        Parent waits for all spawned behaviours before completing
   Runtime:           Goroutines + lock-free cown queue (Go backend)
@@ -203,6 +235,7 @@ Concurrency Model:
 
 The concurrency model in Yz is a direct application of **Behaviour-Oriented Concurrency** developed at Imperial College London and Microsoft Research. In that model, protected resources are called **cowns** and asynchronous units of work are called **behaviours** — Yz uses the same terms and the same formal guarantees.
 
-> Cheeseman et al. (2023). *When Concurrency Matters: Behaviour-Oriented Concurrency*.
+> Cheeseman et al. (2023). *When Concurrency Matters: Behaviour-Oriented Concurrency*.[^boc-paper]
 > Proc. ACM Program. Lang. 7, OOPSLA2, Article 276.
-> <https://marioskogias.github.io/docs/boc.pdf>
+
+[^boc-paper]: Cheeseman et al. (2023), [When Concurrency Matters: Behaviour-Oriented Concurrency](https://marioskogias.github.io/docs/boc.pdf)

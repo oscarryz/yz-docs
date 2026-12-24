@@ -1,6 +1,30 @@
 ---
+# OKF v0.3
 type: feature
 generated: { by: "oscarryz", at: 2023-12-06T20:13:02-06:00 }
+sources:
+  - id: bocs
+    resource: /docs/Features/Bocs.md
+    title: "Bocs"
+    author: oscarryz
+  - id: dining-philosophers
+    resource: https://en.wikipedia.org/wiki/Dining_philosophers_problem
+    title: "Dining philosophers problem"
+  - id: dining-example
+    resource: /docs/Examples/Yz%20-%20Dining%20Philosophers.md
+    title: "Yz - Dining Philosophers"
+    author: oscarryz
+  - id: boc-paper
+    resource: https://marioskogias.github.io/docs/boc.pdf
+    title: "When Concurrency Matters: Behaviour-Oriented Concurrency (Cheeseman et al., 2023)"
+  - id: ticket-0124
+    resource: /docs/Implementation/tickets/YZC-0124.md
+    title: "YZC-0124: boc body is not atomic across inner calls"
+    author: oscarryz
+  - id: while-loop
+    resource: /docs/Questions/solved/While%20loop%20yield%20and%20external%20caller%20interleaving.md
+    title: "YZC-0036: while loop yield and external caller interleaving"
+    author: oscarryz
 ---
 #feature 
 # Yz Concurrency
@@ -28,6 +52,11 @@ When you invoke a boc, you are scheduling an asynchronous unit of work that will
 when it has acquired all the resources it needs. Crucially, **all required resources are
 acquired atomically** — a running boc either gets all of them at once, or waits until
 it can. There is no partial acquisition.
+
+What an invocation needs includes everything used by the closures passed to it.
+
+An invocation never pauses the boc that makes it. It is queued, and the next line runs. This is true
+for native functions too: `time.sleep(10)` does not delay the line after it.
 
 ```js
 transfer(src, dst, 100)   // acquires src and dst atomically before running
@@ -57,6 +86,27 @@ transfer(s3, s4)    // acquires {s3, s4} — runs in parallel with the first
 
 ---
 
+### Ending and Completing
+
+A boc has two separate end points:
+
+- **Its body ends.** Its resources are released, and the next invocation in the queue can run.
+- **It completes.** Its body has ended and everything it invoked has completed.
+
+A boc that has not completed can still be queued on. Below, `inner` needs `outer`, and gets it as soon
+as `outer`'s body ends:
+
+```js
+outer : {
+    done: false
+    inner : { print(done) }
+    inner()        // queued on outer, does not run yet
+    done = true    // runs immediately
+}                  // body ends → inner runs and prints true → outer completes
+```
+
+---
+
 ## Safety Guarantees
 
 The model provides four guarantees by design:
@@ -66,11 +116,11 @@ time. Two invocations can never concurrently mutate the same state.
 
 **Deadlock freedom** — because all resources are acquired atomically, the circular waiting
 that causes deadlock cannot take place. There is no "acquire one resource, then wait for
-another."
+another." An invocation that needs a value that is not ready gives up its resources until it is.
 
-**Determinism** — for any two invocations sharing a resource, their execution order is
-always the same: the one spawned first runs first. A program's observable behaviour is
-deterministic with respect to invocation order.
+**Determinism** — invocations made by the same boc that share a resource always run in the order
+they were written. Invocations from different bocs run in the order they were queued, except that
+one still waiting for a value lets the others go first.
 
 **Structured concurrency** — a boc does not complete until all invocations it spawned
 have completed, even if return values have already been delivered to the caller.
@@ -89,13 +139,15 @@ exists but is empty, so acquisition is a single atomic operation with no waiting
 
 ## Return Values
 
-When you invoke a boc, it gets scheduled to run as soon as its resources are acquired and a placeholder is returned to the caller. The placeholder
-resolves — and the caller synchronizes — only when the value is actually used, typically in a I/O boundry. 
+When you invoke a boc, it gets scheduled to run as soon as its resources are acquired and a placeholder (a thunk) is returned to the caller.
+The placeholder resolves when the invocation completes. Only the code that actually uses the value waits for it, typically at an I/O boundary.
+Passing a placeholder along or calling a method on it returns another placeholder and waits for nothing.
 
 ```js
 u User = load("user:123")   // load scheduled to run immediately
 other()                      // runs immediately, load still in progress
-print(u)                     // synchronizes here until load completes
+print(u)                     // prints when load completes
+more()                       // runs immediately, does not wait for print
 ```
 
 The type of `u` is always the declared return type — `User` in this case, not a
@@ -120,6 +172,66 @@ report #(acc Account) {
 }
 ```
 
+### Using a Value That Is Not Ready
+
+An invocation that needs a value that is not ready steps aside. Other bocs may use its resources in
+the meantime, but later lines of the same boc that share a resource with it stay behind it:
+
+```js
+close_month: {
+    ok: audit.approve()
+    ok ? { balance = balance - 30 }, { }      // waits for ok, holds nothing meanwhile
+    print("balance: ${balance}")              // uses balance: always runs after the line above
+    notify()                                  // shares nothing: runs immediately
+}
+```
+
+Another boc may use `balance` between `approve` and the write.
+
+### Parameters of a Shared Boc
+
+Parameters are fields, so calling a singleton again replaces them. An invocation that stepped aside
+may then see the later call's parameters. When each call needs its own values, give each its own
+instance:
+
+```js
+Withdrawal: {
+    amount Int
+    run: {
+        ok: audit.approve(amount)
+        ok ? { account.balance = account.balance - amount }, { }
+    }
+}
+account: {
+    balance: 100
+    withdraw #(amount Int) { Withdrawal(amount).run() }   // each call has its own amount
+}
+```
+
+Another `Withdrawal` may still change the balance while this one waits for `ok`. To keep the two steps
+together, `run` can assign a placeholder, so the next reader builds on this result:
+
+```js
+run: {
+    ok: audit.approve(amount)
+    before: account.balance
+    account.balance = ok ? { before - amount }, { before }   // nothing waits
+}
+```
+
+This needs the instance too: in a singleton, a second call would replace `before`.
+
+### Reading a Field
+
+Reading a field from another boc is an invocation like any other: it queues for the field's owner and
+reads on its turn. It does not wait for the owner to complete. To wait for that, use the value the
+invocation returns.
+
+### Printing
+
+`print` is a shared resource, so two prints in the same boc always appear in the order written, even if
+the second value is ready first. Prints made by different bocs appear as their values become ready.
+
 ---
 
 ## Structured Concurrency
@@ -130,15 +242,14 @@ delivered to the caller.
 
 ```js
 outer : {
-    done Bool
-    inner : {
-        time.delay(10)
-        print("inner done")
-    }
+    done: false
+    inner : { time.sleep(10) }
+    inner()       // starts, does not pause outer
     done = true   // assigned immediately
+    done
 }
-outer()
-print("outer done `outer.done`")   // guaranteed to print AFTER "inner done"
+v: outer()
+print("outer done ${v}")   // prints after 10 seconds: outer completes only when inner does
 ```
 
 The lifetime of every invocation is bounded by the boc that spawned it. Child
@@ -147,14 +258,15 @@ leak resources, propagate errors silently, or produce results no one is listenin
 
 ### Return Values Do Not Close Child Scopes
 
-Receiving a return value does not close the child's scope. Any work still running inside
-that child continues, and the parent waits for it:
+What the caller receives is the placeholder, not the finished value. Receiving it does not
+close the child's scope. Any work still running inside that child continues, and the parent
+waits for it:
 
 ```js
 main : {
     result : compute()   // compute starts, placeholder returned
-    print(result)        // main gets the value here
-                         // but main does NOT exit if compute has children still running
+    print(result)        // main moves on; this prints when compute completes
+                         // main does NOT complete while compute has children still running
 }                        // main exits only when all descendants are done
 ```
 > _Note: Structured concurrency contexts for grouping and cancelling related invocations are under design._
@@ -166,7 +278,7 @@ main : {
 The ordering guarantee is determined by **invocation order and value overlap**. The
 programmer controls concurrency by controlling when invocations are spawned.
 
-Consider [four dining philosophers](https://en.wikipedia.org/wiki/Dining_philosophers_problem) each needing two forks:
+Consider four dining philosophers[^dining-philosophers] each needing two forks (a Yz version is in [Yz - Dining Philosophers](/docs/Examples/Yz%20-%20Dining%20Philosophers.md)):
 
 ```js
 // Sequential — each invocation shares a fork `f1..f4` with the next, forced into a chain
@@ -230,11 +342,13 @@ boring : {
     next : { messages.pop() } 
 
     i : 1
+    tick : true
+    pause : { time.sleep(1); true }  // true, one second later
     // while's body is a boc — each iteration is a separate invocation
-    while({ true }, {              // ─┐ holding resource for this iteration 
-        messages.push("${m} ${i}") //  │ 
-        i = i + 1                  //  │ next() is queued, waiting...
-        time.delay(1)              //  │
+    while({ tick }, {              // ─┐ holding resource for this iteration
+        messages.push("${m} ${i}") //  │ next() is queued, waiting...
+        i = i + 1                  //  │
+        tick = pause()             //  │ the next iteration waits for this value
     })                             // ─┘ resource released → next() runs → boring re-acquires
 }
 
@@ -251,6 +365,16 @@ queue and writes at least once before `main` can read. After that the two run
 concurrently — since messages accumulate in an array, no write is lost even if boring
 laps the consumer.
 
+`while` does not wait for its body to complete; it waits only for its condition's value. That is why
+the pause is in `tick`: a `time.sleep(1)` in the body would not slow the loop down. In a server the
+condition waits for a client, and each client gets its own handler that the loop does not wait for:
+
+```js
+while({ client = accept(); client.is_open() }, {
+    Handler(client).run()
+})
+```
+
 `while` is implemented as a recursive boc — each iteration is a separate invocation
 that schedules the next one at the tail of the queue, naturally releasing the resource
 between turns and letting `next()` interleave without any explicit signalling.
@@ -261,12 +385,11 @@ between turns and letting `next()` interleave without any explicit signalling.
     |------ boring("sync") ------>| boring acquires the resource first
     |                             |
     |                             | push("sync 1")
-    | boring.next() - - - - - - ->| push("sync 2")
-    |          waiting            | time.delay(1)
-    |                             |
+    | boring.next() - - - - - - ->| tick = pause()
+    |          waiting            |
     |<------ releases resource ---|
     |    pops → print("sync 1")   |
-    |                             | push("sync 3")
+    |                             | push("sync 2")
     | boring.next() - - - - - - ->| ...
 ```
 
@@ -299,9 +422,8 @@ invocation — the concepts map directly onto the language's constructs and do n
 
 The formal model, semantics, and implementation details are described in:
 
-> Cheeseman et al. (2023). *When Concurrency Matters: Behaviour-Oriented Concurrency*.
+> Cheeseman et al. (2023). *When Concurrency Matters: Behaviour-Oriented Concurrency*.[^boc-paper]
 > Proc. ACM Program. Lang. 7, OOPSLA2, Article 276.
-> <https://marioskogias.github.io/docs/boc.pdf>
 
 ### Divergence from the Original BOC Model
 
@@ -319,8 +441,9 @@ free.
 
 To preserve atomicity, Yz schedules non-recursive inner calls **next in line**: a newly
 spawned invocation is inserted right after the currently running one, before any
-externally-queued callers. This gives Yz the same atomicity guarantees as the
-synchronous BOC model.
+externally-queued callers. Several inner calls made in a row keep the order they were written in.
+This gives Yz the same atomicity guarantees as the synchronous BOC model, except across a value that
+is not ready (see [Using a Value That Is Not Ready](#using-a-value-that-is-not-ready)).
 
 The consequence is that **recursive calls** — such as `while` (whose body is implemented
 as a recursive boc call) scheduling its next iteration — would also be placed next in
@@ -334,4 +457,7 @@ This gives rise to a useful design principle: use `while` when you want to produ
 values that external callers consume between iterations; use HOF methods like `each`
 and `map` when you want sequential processing with no external interleaving.
 
-See [While loop yield and external caller interleaving](docs/Questions/solved/While%20loop%20yield%20and%20external%20caller%20interleaving.md) for the full analysis.
+See [While loop yield and external caller interleaving](/docs/Questions/solved/While%20loop%20yield%20and%20external%20caller%20interleaving.md) for the full analysis.
+
+[^dining-philosophers]: [Dining philosophers problem](https://en.wikipedia.org/wiki/Dining_philosophers_problem)
+[^boc-paper]: Cheeseman et al. (2023), [When Concurrency Matters: Behaviour-Oriented Concurrency](https://marioskogias.github.io/docs/boc.pdf)

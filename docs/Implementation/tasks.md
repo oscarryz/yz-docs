@@ -1,9 +1,10 @@
 ---
+# OKF v0.3
 type: impl
 generated: { by: "oscarryz", at: 2026-05-27T22:35:53+02:00 }
 ---
 #impl
-Ticket numbers are permanent. `[x]` = closed, `[ ]` = open. Next available: **YZC-0133**.
+Ticket numbers are permanent. `[x]` = closed, `[ ]` = open. Next available: **YZC-0137**.
 
 # Yz Compiler Implementation
 
@@ -60,6 +61,10 @@ YZC-0128 -- A type's methods are not visible on its instances inside its own met
 YZC-0129 -- A singleton and a type whose names differ only in case fail to build -- M -- [ticket](tickets/YZC-0129.md)  
 YZC-0131 -- Empty type `Marker: {}` cannot be instantiated -- S -- [ticket](tickets/YZC-0131.md)  
 YZC-0132 -- A nested type instance prints its generated Go name -- S -- [ticket](tickets/YZC-0132.md)  
+YZC-0133 -- Newline before a closing `)` is a parse error -- S -- *design* -- [ticket](tickets/YZC-0133.md)  
+YZC-0134 -- A type declared with an interface cannot be used -- M -- [ticket](tickets/YZC-0134.md)  
+YZC-0135 -- Field defaults are ignored with positional arguments -- S -- [ticket](tickets/YZC-0135.md)  
+YZC-0136 -- A local that uses another local fails to build next to a nested boc -- M -- *design* -- [ticket](tickets/YZC-0136.md)  
 YZC-0130 -- Docs are not checked by okf-check -- M -- [ticket](tickets/YZC-0130.md)  
 ~~YZC-0119 -- `unquoteString` didn't resolve `\`` (or `\0`), and chained ReplaceAll passes let `\\n` be reinterpreted as `\n` by a later pass~~
 ~~YZC-0120 -- `yzc run` never wired the compiled binary's stdin, so the `read` builtin hit instant EOF and returned "" instead of waiting for input~~

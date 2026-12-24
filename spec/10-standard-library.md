@@ -1,4 +1,5 @@
 ---
+# OKF v0.3
 type: spec
 generated: { by: "oscarryz", at: 2026-02-16T15:12:48+01:00 }
 ---
@@ -247,6 +248,8 @@ while #(condition #(Bool), body #())
 ```
 
 Repeatedly evaluates the condition boc; if `true`, executes the body boc. Stops when condition returns `false`.
+
+The next iteration waits for the condition's value, not for the body to complete (§8.2). To pace a loop, put the wait in the condition.
 
 ### `info`
 

@@ -55,3 +55,7 @@ entries for closed tickets.
 | [YZC-0130](YZC-0130.md) | Docs are not checked by okf-check | proposed |
 | [YZC-0131](YZC-0131.md) | Empty type `Marker: {}` cannot be instantiated | proposed |
 | [YZC-0132](YZC-0132.md) | A nested type instance prints its generated Go name | proposed |
+| [YZC-0133](YZC-0133.md) | Newline before a closing `)` is a parse error | proposed |
+| [YZC-0134](YZC-0134.md) | A type declared with an interface cannot be used | proposed |
+| [YZC-0135](YZC-0135.md) | Field defaults are ignored with positional arguments | proposed |
+| [YZC-0136](YZC-0136.md) | A local that uses another local fails to build next to a nested boc | proposed |
