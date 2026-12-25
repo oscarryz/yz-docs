@@ -1,0 +1,16 @@
+// YZC-0126: a constructor call at the start of a statement in a type's method
+// is a call, not a variant declaration.
+Box: {
+    n Int
+    m Int
+    show: { print("box ${n} ${m}") }
+    swap: { Box(m, n).show() }
+    maybe_swap: { n > m ? { Box(m, n).show() }, { Box(n, m).show() } }
+    swapped: { Box(m, n) }
+}
+main: {
+    Box(3, 4).swap()
+    Box(9, 5).maybe_swap()
+    b: Box(1, 2).swapped()
+    b.show()
+}

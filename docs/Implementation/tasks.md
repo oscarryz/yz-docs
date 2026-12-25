@@ -55,7 +55,7 @@ YZC-0121 -- A call to an unresolvable identifier fails only at `go build` -- S -
 YZC-0123 -- A local declared without an initializer is dropped -- *design* -- [ticket](tickets/YZC-0123.md)  
 YZC-0124 -- Boc body is not atomic across inner calls -- L -- *design* -- [ticket](tickets/YZC-0124.md)  
 YZC-0125 -- Sibling boc calls run sequentially -- S -- [ticket](tickets/YZC-0125.md)  
-YZC-0126 -- Constructor call at the start of a statement fails to parse in a type's methods -- S -- [ticket](tickets/YZC-0126.md)  
+~~YZC-0126 -- Constructor call at the start of a statement fails to parse in a type's methods~~ -- [ticket](tickets/YZC-0126.md)  
 YZC-0127 -- Boc-typed fields of a type are dropped -- S -- [ticket](tickets/YZC-0127.md)  
 YZC-0128 -- A type's methods are not visible on its instances inside its own methods -- S -- [ticket](tickets/YZC-0128.md)  
 YZC-0129 -- A singleton and a type whose names differ only in case fail to build -- M -- [ticket](tickets/YZC-0129.md)  

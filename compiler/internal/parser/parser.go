@@ -38,6 +38,8 @@ type Parser struct {
 	pos       int  // index into tokens
 	inTypeBoc bool // true while parsing the direct body of an uppercase boc (type boc)
 	                // used to gate variant-def recognition in parseBocElement
+	nextIsTypeBoc bool // set just before parsing the literal of `Name: { ... }`;
+	                    // consumed by parseBocLiteral, which sets inTypeBoc from it
 }
 
 // New creates a Parser for the given source bytes.
@@ -307,10 +309,8 @@ func (p *Parser) finishShortDecl(lhs ast.Expr) (*ast.ShortDecl, error) {
 	// For uppercase declarations whose value is a boc literal (e.g. `Pet: { ... }`),
 	// mark the boc as a type boc so parseBocElement can recognise variant defs.
 	if id.TokType == token.TYPE_IDENT && p.at(token.LBRACE) {
-		prev := p.inTypeBoc
-		p.inTypeBoc = true
+		p.nextIsTypeBoc = true
 		values, err := p.parseExprList()
-		p.inTypeBoc = prev
 		if err != nil {
 			return nil, err
 		}
@@ -378,12 +378,6 @@ func (p *Parser) parseBocDecl() (*ast.BocDecl, error) {
 		return nil, err
 	}
 
-	// BocDecl bodies are always value bocs (function/method bodies), never
-	// type bocs. Reset inTypeBoc so parseBocElement does not route constructor
-	// calls like Pair(a, b) to parseVariantDef inside method bodies.
-	prevInTypeBoc := p.inTypeBoc
-	p.inTypeBoc = false
-
 	var body *ast.BocLiteral
 	var bodyOnly bool
 	switch p.cur().Type {
@@ -391,7 +385,6 @@ func (p *Parser) parseBocDecl() (*ast.BocDecl, error) {
 		// `name #(params) { body }` — params auto-scoped into body
 		body, err = p.parseBocLiteral()
 		if err != nil {
-			p.inTypeBoc = prevInTypeBoc
 			return nil, err
 		}
 	case token.ASSIGN:
@@ -399,12 +392,10 @@ func (p *Parser) parseBocDecl() (*ast.BocDecl, error) {
 		// `name #(params) = { body }` — body redeclares its own params
 		body, err = p.parseBocLiteral()
 		if err != nil {
-			p.inTypeBoc = prevInTypeBoc
 			return nil, err
 		}
 		bodyOnly = true
 	}
-	p.inTypeBoc = prevInTypeBoc
 
 	return &ast.BocDecl{Pos: pos, Name: name, Sig: sig, Body: body, BodyOnly: bodyOnly}, nil
 }
@@ -692,6 +683,14 @@ func (p *Parser) parseBocLiteral() (*ast.BocLiteral, error) {
 	if err := p.expect(token.LBRACE); err != nil {
 		return nil, err
 	}
+	// Only the literal of an uppercase `Name: { ... }` is a type's direct body.
+	// Every other literal, including those nested in it (methods, `?` branches,
+	// closures), is a value boc, where `Pair(a, b)` is a constructor call.
+	prev := p.inTypeBoc
+	p.inTypeBoc = p.nextIsTypeBoc
+	p.nextIsTypeBoc = false
+	defer func() { p.inTypeBoc = prev }()
+
 	boc := &ast.BocLiteral{Pos: pos}
 	p.skipSeps()
 	for !p.at(token.RBRACE) && !p.at(token.EOF) {
@@ -908,6 +907,11 @@ func (p *Parser) parseConditionalBoc() (*ast.ConditionalBoc, error) {
 		return nil, err
 	}
 	p.skipSemis()
+
+	// An arm's body is a value boc, like any nested literal (see parseBocLiteral).
+	prev := p.inTypeBoc
+	p.inTypeBoc = false
+	defer func() { p.inTypeBoc = prev }()
 
 	arm := &ast.ConditionalBoc{Pos: pos}
 

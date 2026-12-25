@@ -7,6 +7,11 @@ Completed tickets. Ticket numbers are permanent.
 
 ---
 
+### [x] YZC-0126 — Constructor call at the start of a statement fails to parse in a type's methods ✓
+
+  **Closed 2026-12-25.** The full write-up is in [tickets/YZC-0126.md](tickets/YZC-0126.md).
+  Golden test: `127_constructor_call_in_type_method`.
+
 ### [x] YZC-0122 — Same-named file-wrapper boc in signature form fails at `go build` ✓
 
   **Closed 2026-10-30.** Fixed in `06b46e0`; the full write-up is in

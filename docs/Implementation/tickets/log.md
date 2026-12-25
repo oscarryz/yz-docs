@@ -1,5 +1,15 @@
 # Implementation/tickets/ — update log
 
+## 2026-12-25
+
+**Update** — [`YZC-0126`](YZC-0126.md): reviewed, now `stable`. Adds two failing forms, a fix that covers every nested boc literal, and the list of tests.
+
+**Update** — [`YZC-0126`](YZC-0126.md): implemented.
+
+**Update** — [`YZC-0127`](YZC-0127.md): adds a method declared and assigned separately, which is dropped too.
+
+**Update** — [`index.md`](index.md): lists the valid values of `status` and `implementation`.
+
 ## 2026-12-24
 
 **Creation** — [`YZC-0133`](YZC-0133.md): a list written one entry per line needs a comma after the last entry, and the error does not say so.

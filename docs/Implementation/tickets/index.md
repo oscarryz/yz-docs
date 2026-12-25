@@ -19,6 +19,19 @@ entries for closed tickets.
    add an entry to `tasks-detail.md`.
 4. Add a row to the table below and an entry to [`log.md`](log.md).
 
+## Front matter values
+
+`status` is defined by [OKF](https://github.com/open-knowledge-format/open-knowledge-format).
+`implementation` is our own field.
+
+| Field | Value | Meaning |
+|---|---|---|
+| `status` | `draft` | Not reviewed yet, possibly incomplete |
+| | `stable` | Reviewed, ready to use |
+| | `deprecated` | Kept for history, no longer current |
+| `implementation` | `proposed` | Not implemented yet |
+| | `implemented` | Done |
+
 ## Tickets
 
 | Id | Title | Implementation |
@@ -48,7 +61,7 @@ entries for closed tickets.
 | [YZC-0123](YZC-0123.md) | A local declared without an initializer is dropped | proposed |
 | [YZC-0124](YZC-0124.md) | Boc body is not atomic across inner calls | proposed |
 | [YZC-0125](YZC-0125.md) | Sibling boc calls run sequentially | proposed |
-| [YZC-0126](YZC-0126.md) | Constructor call at the start of a statement fails to parse in a type's methods | proposed |
+| [YZC-0126](YZC-0126.md) | Constructor call at the start of a statement fails to parse in a type's methods | implemented |
 | [YZC-0127](YZC-0127.md) | Boc-typed fields of a type are dropped | proposed |
 | [YZC-0128](YZC-0128.md) | A type's methods are not visible on its instances inside its own methods | proposed |
 | [YZC-0129](YZC-0129.md) | A singleton and a type whose names differ only in case fail to build | proposed |

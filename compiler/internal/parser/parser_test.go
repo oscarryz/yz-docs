@@ -512,6 +512,89 @@ func TestParseTypeDeclWithVariants(t *testing.T) {
 	}
 }
 
+// countVariantDefs returns how many variant declarations the direct body of a
+// boc literal holds.
+func countVariantDefs(elems []ast.Node) int {
+	n := 0
+	for _, e := range elems {
+		if _, ok := e.(*ast.VariantDef); ok {
+			n++
+		}
+	}
+	return n
+}
+
+// YZC-0126: inside a type's methods, `Box(...)` at the start of a statement is
+// a constructor call. Only the type's direct body holds variant declarations.
+func TestParseConstructorCallInTypeMethod(t *testing.T) {
+	cases := []struct{ name, src string }{
+		{"variable args", `Box: { n Int; m Int; copy: { Box(m, n).show() } }`},
+		{"literal args", `Box: { n Int; m Int; copy: { Box(1, 2).show() } }`},
+		{"conditional branch", `Box: { n Int; m Int; copy: { n > 0 ? { Box(m, n).show() }, {} } }`},
+		{"other type", `Maker: { n Int; make: { Box(n, n).show() } }`},
+		{"assigned body", `Box: { n Int; m Int; copy #(); copy = { Box(m, n).show() } }`},
+		{"method value", `Box: { n Int; m Int; copy: { Box(m, n) } }`},
+		{"closure argument", `Box: { n Int; m Int; copy: { list.each({ Box(m, n).show() }) } }`},
+		{"match arm in method", `Box: { n Int; m Int; copy: { match { n > 0 => Box(m, n) }, { Box(n, m) } } }`},
+		{"match arm in field value", `Box: { n Int; m Int; other: match { n > 0 => Pair(m, n) }, { Pair(n, m) } }`},
+		{"signature form", `Box: { n Int; m Int; copy #() { Box(m, n).show() } }`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			sf := parse(t, c.src)
+			d := asShortDecl(t, stmt(t, sf, 0))
+			body, ok := d.Values[0].(*ast.BocLiteral)
+			if !ok {
+				t.Fatalf("expected *ast.BocLiteral, got %T", d.Values[0])
+			}
+			if n := countVariantDefs(body.Elements); n != 0 {
+				t.Errorf("expected no variant declarations, got %d", n)
+			}
+		})
+	}
+}
+
+// YZC-0126: variants declared after a method still belong to the type's direct
+// body, so the method's body must not leave variant parsing switched off.
+func TestParseVariantsInTypeBodyWithMethods(t *testing.T) {
+	sf := parse(t, `Pet: {
+    Cat(name String)
+    speak: { Box(1, 2).show() }
+    Dog(name String)
+    Tag: { Red(n Int); Blue(n Int) }
+    Bird(name String)
+}`)
+	d := asShortDecl(t, stmt(t, sf, 0))
+	body := d.Values[0].(*ast.BocLiteral)
+	if n := countVariantDefs(body.Elements); n != 3 {
+		t.Errorf("Pet: expected 3 variant declarations, got %d", n)
+	}
+	tag := asShortDecl(t, body.Elements[3]).Values[0].(*ast.BocLiteral)
+	if n := countVariantDefs(tag.Elements); n != 2 {
+		t.Errorf("Tag: expected 2 variant declarations, got %d", n)
+	}
+}
+
+// YZC-0126: an uppercase root file is a type's direct body (YZC-0103), but the
+// methods in it are not.
+func TestParseTypeRootFile(t *testing.T) {
+	p := New([]byte(`Circle(radius Int)
+grow: { Circle(radius + 1) }
+Square(side Int)`))
+	p.EnableTypeBoc()
+	sf, err := p.ParseFile()
+	if err != nil {
+		t.Fatalf("parse error: %v", err)
+	}
+	if n := countVariantDefs(sf.Stmts); n != 2 {
+		t.Errorf("expected 2 variant declarations, got %d", n)
+	}
+	grow := asShortDecl(t, stmt(t, sf, 1)).Values[0].(*ast.BocLiteral)
+	if n := countVariantDefs(grow.Elements); n != 0 {
+		t.Errorf("grow: expected a constructor call, got %d variant declarations", n)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // 09 — Arrays and Dicts
 // ---------------------------------------------------------------------------

@@ -1,5 +1,8 @@
 # update log  
 
+## 2026-12-25
+- **Update**: [tasks.md](./tasks.md), [tasks-done.md](./tasks-done.md) -- Closed YZC-0126.
+
 ## 2026-10-30
 - **Update**: [tickets/](./tickets/index.md) -- Moved the 22 open tickets that had no file into per-ticket files.
 - **Update**: [tasks.md](./tasks.md) -- Every open ticket links to its file; long bug titles shortened; closed YZC-0122; added YZC-0082.
